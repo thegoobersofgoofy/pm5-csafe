@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# Concept2's protocol document and its extracted text are not redistributed.
+# Keep them locally; src/js/data/errors.js is generated from them and checked in.
+*.pdf
+tools/doc.txt

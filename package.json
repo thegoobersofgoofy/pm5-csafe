@@ -1,0 +1,14 @@
+{
+  "name": "pm5-csafe-explorer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline PWA to talk to a Concept2 PM5 over Web Bluetooth using CSAFE",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node build.mjs",
+    "serve": "node tools/serve.mjs dist 8765",
+    "dev": "node tools/serve.mjs src 8765",
+    "gen:errors": "node tools/gen-errors.mjs"
+  }
+}
