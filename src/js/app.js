@@ -1,6 +1,7 @@
 // App wiring: transport ↔ link ↔ UI, settings, PWA bits.
 import { h, put, $, clear, toast, hx } from './ui/dom.js';
 import { BleTransport } from './transport/ble.js';
+import { HidTransport } from './transport/hid.js';
 import { Link } from './link.js';
 import { decodeFrame, hex } from './csafe.js';
 import { describeResponse } from './proto.js';
@@ -37,6 +38,8 @@ function applySettings() {
 const ble = new BleTransport();
 const link = new Link();
 link.attach(ble);
+const hid = new HidTransport();
+let active = ble; // transport currently attached to the link
 const store = new LogStore(settings.logMax);
 
 // ---------- layout ----------
@@ -45,7 +48,8 @@ const statusText = h('span', { class: 'status-text dim' });
 const busyPill = h('span', { class: 'pill busy', hidden: true });
 const connectBtn = h('button', { class: 'btn primary', onclick: () => connect(false) }, 'Connect');
 const connectAllBtn = h('button', { class: 'btn small', title: 'List every BLE device (use if your PM5 is not listed)', onclick: () => connect(true) }, 'All devices…');
-const disconnectBtn = h('button', { class: 'btn', hidden: true, onclick: () => ble.disconnect() }, 'Disconnect');
+const usbBtn = h('button', { class: 'btn small', hidden: !HidTransport.supported(), title: 'Connect over a USB cable (WebHID, desktop Chrome/Edge)', onclick: () => connectUsb() }, 'USB…');
+const disconnectBtn = h('button', { class: 'btn', hidden: true, onclick: () => active.disconnect() }, 'Disconnect');
 const banner = h('div', { class: 'banners' });
 
 const TABS = [['live', 'Live'], ['info', 'Info'], ['send', 'Send'], ['log', 'Log'], ['settings', 'Settings']];
@@ -55,7 +59,7 @@ const tabBtns = TABS.map(([k, label]) => h('button', { class: 'tab', dataset: { 
 put(document.body, 
   h('header', { class: 'top' },
     h('div', { class: 'brand' }, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), h('span', {}, 'PM5 CSAFE')),
-    statusPill, busyPill, h('span', { class: 'grow' }), connectBtn, connectAllBtn, disconnectBtn),
+    statusPill, busyPill, h('span', { class: 'grow' }), connectBtn, connectAllBtn, usbBtn, disconnectBtn),
   h('nav', { class: 'tabs' }, tabBtns),
   h('div', { class: 'statusbar' }, statusText),
   banner,
@@ -99,9 +103,35 @@ async function connect(acceptAll) {
 }
 
 ble.addEventListener('status', (e) => { statusText.textContent = e.detail; });
+
+// ---------- USB (WebHID) ----------
+async function connectUsb() {
+  if (ble.connected) { toast('Disconnect Bluetooth first', 'warn'); return; }
+  try { usbBtn.disabled = true; await hid.connect(); }
+  catch (e) { if (e.name !== 'NotFoundError') { toast(e.message, 'bad'); store.add({ kind: 'err', label: `USB connect failed: ${e.message}` }); } }
+  finally { usbBtn.disabled = false; }
+}
+hid.addEventListener('status', (e) => { statusText.textContent = e.detail; });
+hid.addEventListener('connected', () => {
+  link.attach(hid); active = hid;
+  statusPill.textContent = `${hid.name} (USB)`; statusPill.className = 'pill on';
+  connectBtn.hidden = true; connectAllBtn.hidden = true; usbBtn.hidden = true; disconnectBtn.hidden = false;
+  store.add({ kind: 'info', label: `Connected over USB to ${hid.name} — no notifications over USB; use CSAFE polling on the Live tab` });
+  wakeLock();
+});
+hid.addEventListener('disconnected', () => {
+  link.clearQueue(); dashboard.stopPoll(); composer.stopRepeat();
+  link.attach(ble); active = ble;
+  statusPill.textContent = 'Disconnected'; statusPill.className = 'pill off';
+  connectBtn.hidden = false; connectAllBtn.hidden = false; usbBtn.hidden = !HidTransport.supported(); disconnectBtn.hidden = true;
+  store.add({ kind: 'info', label: 'USB disconnected' });
+});
+hid.addEventListener('written', (e) => { if (settings.logChunks) store.add({ kind: 'wr', channel: 'USB HID out', label: `Report #${e.detail[0]}`, bytes: e.detail }); });
+hid.addEventListener('chunk', (e) => { if (settings.logChunks) store.add({ kind: 'wr', channel: 'USB HID in', label: 'Input report', bytes: e.detail }); });
 ble.addEventListener('connected', async () => {
   statusPill.textContent = ble.name; statusPill.className = 'pill on';
-  connectBtn.hidden = true; connectAllBtn.hidden = true; disconnectBtn.hidden = false;
+  link.attach(ble); active = ble;
+  connectBtn.hidden = true; connectAllBtn.hidden = true; usbBtn.hidden = true; disconnectBtn.hidden = false;
   store.add({ kind: 'info', label: `Connected to ${ble.name} — ${ble.chars.size} PM characteristics` });
   await dashboard.applyNotifications();
   info.readDevInfo().catch(() => {});
@@ -109,7 +139,7 @@ ble.addEventListener('connected', async () => {
 });
 ble.addEventListener('disconnected', () => {
   statusPill.textContent = 'Disconnected'; statusPill.className = 'pill off';
-  connectBtn.hidden = false; connectAllBtn.hidden = false; disconnectBtn.hidden = true;
+  connectBtn.hidden = false; connectAllBtn.hidden = false; usbBtn.hidden = !HidTransport.supported(); disconnectBtn.hidden = true;
   link.clearQueue();
   dashboard.stopPoll();
   composer.stopRepeat();
@@ -153,7 +183,7 @@ ble.addEventListener('notify', (e) => {
 // ---------- wake lock ----------
 let lock = null;
 async function wakeLock() {
-  if (!settings.keepAwake || !('wakeLock' in navigator) || !ble.connected || document.visibilityState !== 'visible') return;
+  if (!settings.keepAwake || !('wakeLock' in navigator) || !link.connected || document.visibilityState !== 'visible') return;
   try { lock = await navigator.wakeLock.request('screen'); } catch { /* ignore */ }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeLock(); });
@@ -220,4 +250,4 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 // debugging handle
-window.pm5 = { ble, link, store, settings };
+window.pm5 = { ble, hid, link, store, settings };

@@ -2,7 +2,7 @@
 
 **Live: https://pm5.goobers.men** (deployed to GitHub Pages from `main` by `.github/workflows/pages.yml`)
 
-An installable, offline PWA that talks to a Concept2 PM5 over **Web Bluetooth** (Chrome on Android, or Chrome/Edge on desktop).
+An installable, offline PWA that talks to a Concept2 PM5 over **Web Bluetooth** (Chrome on Android, or Chrome/Edge on desktop), or over **USB via WebHID** on desktop Chrome/Edge.
 
 - **Live**: decoded rowing notifications as tiles: time, distance, pace, SPM, HR, watts, stroke stats, splits, end-of-workout summary, and more. Also a force curve, a latest-packet panel for every characteristic, notification toggles, and the sample rate. Optional CSAFE polling.
 - **Info**: one-tap dump of the BLE device info, every safe GET command (public and proprietary, 113 commands) and the GATT characteristic list. Export as JSON or copy as text.
@@ -14,7 +14,7 @@ No dependencies and no network access at runtime. Everything is precached by the
 ## Build & run
 
 ```sh
-npm test          # 41 unit tests (framing, catalog, BLE decoders, doc sample frames)
+npm test          # 45 unit tests (framing, catalog, BLE decoders, doc sample frames)
 npm run build     # src/ → dist/ (icons, version stamp, SW precache list)
 npm run serve     # http://localhost:8765 (serves dist/)
 npm run dev       # serves src/ directly, no service worker
@@ -43,12 +43,13 @@ src/js/csafe.js         framing, stuffing, checksum, stream reassembly, response
 src/js/commands.js      command catalog (public + proprietary), arg encoders, response decoders
 src/js/ble-decoders.js  BLE characteristic layouts (0x31–0x3F, multiplexed 0x80), force curve
 src/js/transport/ble.js Web Bluetooth transport (20-byte chunking, serialized GATT ops, auto-reconnect)
+src/js/transport/hid.js WebHID transport (report sizing/padding)
 src/js/link.js          transport-agnostic request queue (one in flight, timeout, 50 ms gap)
 src/js/proto.js         build frames from items, decode responses into trees
 src/js/ui/*             dashboard, info, composer, log
 tools/                  doc text extraction, error table generator, PNG icon encoder, static server
 ```
 
-## Roadmap
+## USB (WebHID)
 
-- **Phase 2: WebHID** (desktop Chrome/Edge over USB). Add `src/js/transport/hid.js` (VID `0x17A4`, report IDs 1/2/4 at 20/120/62-or-500 bytes, zero-padded) with the same `send()` + `'chunk'` event interface, and a connect button shown when `navigator.hid` exists. `FrameParser` already ignores HID zero padding.
+On desktop Chrome/Edge a **USB…** button appears (`navigator.hid` present). It connects to the PM over a USB cable (Concept2 VID `0x17A4`). Each frame goes in the smallest output report that fits (ID 1 = 20 B, 2 = 120 B, 4 = 62/500 B, read from the device's descriptors), zero-padded. USB has no notifications, so use **CSAFE polling** on the Live tab. Android Chrome has no WebHID, so use Bluetooth there.

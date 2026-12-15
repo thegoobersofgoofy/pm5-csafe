@@ -23,7 +23,7 @@ Requires Node ≥ 22. There's nothing to install.
 - **No dependencies and no bundler.** The browser loads native ES modules from `src/js/` as-is. Don't add npm packages, CDNs, web fonts or any runtime network request, because the app must work fully offline. Throwaway test tooling (e.g. jsdom) goes outside the repo.
 - **Keep paths relative** (`./`, `js/app.js`) so `dist/` works from any sub-path.
 - **Never commit Concept2's protocol PDF or its extracted text** (`*.pdf` and `tools/doc.txt` are gitignored on purpose). `src/js/data/errors.js` is generated from them and *is* committed; don't edit it by hand.
-- **Transports:** Web Bluetooth is the only transport for now. WebHID (desktop USB) is a planned phase 2. Don't add it, or any other transport, unless asked.
+- **Transports:** Web Bluetooth (main, Android) and WebHID (desktop USB, `transport/hid.js`). Both implement `send(bytes)`, `connected`, and `chunk` events, and `app.js` attaches whichever is active to the `Link`. Don't add other transports unless asked.
 - `src/CNAME` holds the custom domain. Leave it alone unless the domain changes.
 - Pushing to `main` deploys to production.
 
@@ -36,6 +36,7 @@ Requires Node ≥ 22. There's nothing to install.
 | `enums.js` | Appendix A enumerations |
 | `ble-decoders.js` | GATT UUIDs (`ce06XXXX-43e5-11e4-916c-0800200c9a66`), layouts for rowing characteristics 0x31–0x3F and multiplexed 0x80, force-curve reassembly |
 | `transport/ble.js` | Web Bluetooth: connect, serialized GATT op queue (Android needs this), 20-byte write chunking, auto-reconnect. Emits `chunk`, `notify`, `status`, `connected`, `disconnected` |
+| `transport/hid.js` | WebHID: VID 0x17A4, picks the smallest output report that fits (sizes from descriptors, falls back to 20/120/62), zero-pads. Pure helpers `reportSizes`/`pickReport`/`padReport` are unit-tested |
 | `link.js` | Transport-agnostic request queue: one frame in flight, response or timeout, minimum inter-frame gap. A transport only needs `send(bytes)`, `connected`, and `chunk` events |
 | `proto.js` | Turns composer/preset items into frames (groups consecutive proprietary commands under one wrapper) and decodes responses into display trees |
 | `presets.js` | Packet presets built from the doc's sample workouts |
